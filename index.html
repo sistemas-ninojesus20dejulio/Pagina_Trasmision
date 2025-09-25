@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>YouTube Fullscreen Controlado</title>
+  <style>
+    html, body {
+      margin: 0; padding: 0;
+      width: 100%; height: 100%;
+      background: black;
+      overflow: hidden;
+    }
+    #player {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100vw;
+      height: 100vh;
+    }
+  </style>
+</head>
+<body>
+  <div id="player"></div>
+
+  <script>
+    // --- Cargar la API de YouTube ---
+    var tag = document.createElement('script');
+    tag.src = "https://www.youtube.com/iframe_api";
+    document.head.appendChild(tag);
+
+    let player;
+    let playerReady = false;
+    let pendingData = null;
+
+    function onYouTubeIframeAPIReady() {
+      player = new YT.Player('player', {
+        host: 'https://www.youtube-nocookie.com',
+        playerVars: {
+          autoplay: 1,
+          mute: 1,
+          controls: 0,
+          modestbranding: 1,
+          rel: 0,
+          playsinline: 1
+        },
+        events: {
+          'onReady': onPlayerReady,
+          'onStateChange': onPlayerStateChange
+        }
+      });
+    }
+
+    function onPlayerReady(event) {
+      console.log("✅ Player listo");
+      playerReady = true;
+      event.target.setPlaybackQuality('hd720');
+
+      // Si había datos guardados de Firebase antes de que cargara el player
+      if (pendingData) {
+        playFromData(pendingData);
+        pendingData = null;
+      }
+    }
+
+    function onPlayerStateChange(event) {
+      if (event.data === YT.PlayerState.BUFFERING) {
+        console.warn("⚠️ Buffering detectado → bajando calidad");
+        player.setPlaybackQuality('large'); // 480p si se traba
+      }
+    }
+
+    // --- Función principal que decide qué reproducir ---
+    function playFromData(data) {
+      if (!playerReady) {
+        console.warn("⏳ Player no listo aún → guardando data para luego...");
+        pendingData = data;
+        return;
+      }
+
+      if (data.playlistId) {
+        console.log("📺 Reproduciendo playlist:", data.playlistId);
+        player.loadPlaylist({
+          listType: 'playlist',
+          list: data.playlistId,
+          index: 0,
+          startSeconds: 0
+        });
+      } 
+      else if (data.videoId) {
+        console.log("▶️ Reproduciendo video único:", data.videoId);
+        player.loadVideoById(data.videoId);
+      } 
+      else {
+        console.warn("⚠️ Datos inválidos recibidos:", data);
+      }
+    }
+  </script>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getDatabase, ref, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    // --- Configuración Firebase ---
+    const firebaseConfig = {
+        apiKey: "AIzaSyDtWHkOQ0CydYxjFW2Y2IlV2jjvYxq1hbY",
+        authDomain: "bd-pantallas.firebaseapp.com",
+        projectId: "bd-pantallas",
+        storageBucket: "bd-pantallas.firebasestorage.app",
+        messagingSenderId: "184361689299",
+        appId: "1:184361689299:web:7be732943e57e266547426",
+        databaseURL: "https://bd-pantallas-default-rtdb.firebaseio.com/"
+    };
+
+    console.log("📡 Inicializando Firebase (index)...");
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+    console.log("✅ Firebase inicializado en index.html");
+
+    const videoRef = ref(db, "video/actual");
+
+    // Escuchar cambios en tiempo real
+    onValue(videoRef, (snapshot) => {
+      if (!snapshot.exists()) {
+        console.warn("⚠️ No hay video definido en DB todavía.");
+        return;
+      }
+
+      const data = snapshot.val();
+      console.log("🎬 Datos recibidos desde DB:", data);
+
+      playFromData(data);
+    });
+  </script>
+</body>
+</html>
